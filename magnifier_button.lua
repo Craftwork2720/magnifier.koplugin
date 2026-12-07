@@ -1,0 +1,357 @@
+-- Round on/off button floating above the reader's bottom menu.
+
+local Blitbuffer = require("ffi/blitbuffer")
+local Device = require("device")
+local Font = require("ui/font")
+local Geom = require("ui/geometry")
+local GestureRange = require("ui/gesturerange")
+local ImageWidget = require("ui/widget/imagewidget")
+local InputContainer = require("ui/widget/container/inputcontainer")
+local TextWidget = require("ui/widget/textwidget")
+
+local Screen = Device.screen
+
+local ZOOMS = { 2, 3, 4 }
+local SIZE = Screen:scaleBySize(56)
+local BORDER = math.max(1, Screen:scaleBySize(2))
+local MARGIN = Screen:scaleBySize(8)
+local GAP = Screen:scaleBySize(8)
+local ICON = math.floor(SIZE * 0.5)
+local CHIP = math.floor(SIZE * 0.72)
+local CHIP_R = math.floor(CHIP / 2)
+local ORBIT = math.floor(SIZE * 1.12)
+local CHIP_GAP = math.max(2, Screen:scaleBySize(6))
+local DISC_R = math.floor(SIZE / 2)
+
+local MagnifierButton = InputContainer:extend{
+    name = "MagnifierButton",
+}
+
+function MagnifierButton:init()
+    self.dimen = Geom:new{ x = 0, y = 0, w = SIZE, h = SIZE }
+    self.zoom_open = false
+    self.zoom = tonumber(self.zoom) or 3
+    self.hover = nil
+    self.ges_events.TapToggle = {
+        GestureRange:new{
+            ges = "tap",
+            range = self.dimen,
+        },
+    }
+    self.ges_events.HoldZoom = {
+        GestureRange:new{
+            ges = "hold",
+            range = self.dimen,
+        },
+    }
+    -- Sliding between chips leaves the circle, so these match any position.
+    self.ges_events.HoldPanZoom = {
+        GestureRange:new{ ges = "hold_pan" },
+    }
+    self.ges_events.HoldEnd = {
+        GestureRange:new{ ges = "hold_release" },
+    }
+    self.icon = ImageWidget:new{
+        file = self.assets_dir .. "/search-sparkles.svg",
+        width = ICON,
+        height = ICON,
+        alpha = true,
+        is_icon = true,
+    }
+    local face = Font:getFace("cfont", 16)
+    self.labels = {}
+    self.labels_on = {}
+    for i = 1, #ZOOMS do
+        local text = string.format("%d×", ZOOMS[i])
+        self.labels[i] = TextWidget:new{ text = text, face = face }
+        self.labels_on[i] = TextWidget:new{
+            text = text,
+            face = face,
+            fgcolor = Blitbuffer.COLOR_WHITE,
+        }
+    end
+end
+
+function MagnifierButton:free(full)
+    for i = 1, #self.labels do
+        self.labels[i]:free()
+        self.labels_on[i]:free()
+    end
+    self.icon:free()
+    InputContainer.free(self, full)
+end
+
+function MagnifierButton:setOn(on)
+    self.on = on == true
+end
+
+function MagnifierButton:setZoom(value)
+    self.zoom = tonumber(value) or self.zoom
+end
+
+-- An arc above the button when there is room, otherwise a row to its left.
+function MagnifierButton:chipCenters()
+    local cx = self.dimen.x + math.floor(self.dimen.w / 2)
+    local cy = self.dimen.y + math.floor(self.dimen.h / 2)
+    local centers = {}
+    local max_dy = cy - MARGIN - CHIP_R
+    if max_dy >= ORBIT then
+        local angles = { 180, 135, 90 }
+        for i = 1, #ZOOMS do
+            local angle = math.rad(angles[i])
+            centers[i] = {
+                x = cx + math.floor(ORBIT * math.cos(angle) + 0.5),
+                y = cy - math.floor(ORBIT * math.sin(angle) + 0.5),
+            }
+            if centers[i].x - CHIP_R < MARGIN then
+                centers[i].x = MARGIN + CHIP_R
+            end
+        end
+    else
+        local step = CHIP + CHIP_GAP
+        local right = self.dimen.x - CHIP_GAP - CHIP_R
+        for i = 1, #ZOOMS do
+            centers[i] = {
+                x = right - (#ZOOMS - i) * step,
+                y = cy,
+            }
+        end
+        local shift = MARGIN - (centers[1].x - CHIP_R)
+        if shift > 0 then
+            for i = 1, #ZOOMS do
+                centers[i].x = centers[i].x + shift
+            end
+        end
+    end
+    return centers
+end
+
+function MagnifierButton:region()
+    local region = Geom:new{
+        x = self.dimen.x,
+        y = self.dimen.y,
+        w = self.dimen.w,
+        h = self.dimen.h,
+    }
+    if self.zoom_open then
+        local centers = self:chipCenters()
+        for i = 1, #centers do
+            local c = centers[i]
+            region = region:combine(Geom:new{
+                x = c.x - CHIP_R,
+                y = c.y - CHIP_R,
+                w = CHIP,
+                h = CHIP,
+            })
+        end
+    end
+    return region
+end
+
+function MagnifierButton:zoomAt(pos)
+    if not self.zoom_open then
+        return nil
+    end
+    local centers = self:chipCenters()
+    for i = 1, #centers do
+        local c = centers[i]
+        local dx = pos.x - c.x
+        local dy = pos.y - c.y
+        if dx * dx + dy * dy <= CHIP_R * CHIP_R then
+            return ZOOMS[i]
+        end
+    end
+end
+
+function MagnifierButton:requestRepaint(old_region)
+    if self.on_repaint then
+        self.on_repaint(old_region:combine(self:region()))
+    end
+end
+
+function MagnifierButton:setHover(value)
+    if self.hover == value then
+        return
+    end
+    self.hover = value
+    if self.on_repaint then
+        self.on_repaint(self:region())
+    end
+end
+
+function MagnifierButton:selectZoom(value)
+    self.zoom = value
+    self.hover = nil
+    if self.on_zoom then
+        self.on_zoom(value)
+    end
+    if self.on_repaint then
+        self.on_repaint(self:region())
+    end
+end
+
+function MagnifierButton:closeZoomMenu()
+    local old_region = self:region()
+    self.zoom_open = false
+    self.hover = nil
+    self:requestRepaint(old_region)
+end
+
+function MagnifierButton:onTapToggle()
+    if self.zoom_open then
+        self:closeZoomMenu()
+        return true
+    end
+    if self.on_toggle then
+        self.on_toggle()
+    end
+    return true
+end
+
+function MagnifierButton:onHoldZoom()
+    local old_region = self:region()
+    self.hold_active = true
+    self.zoom_open = not self.zoom_open
+    self.hover = nil
+    self:requestRepaint(old_region)
+    return true
+end
+
+function MagnifierButton:onHoldPanZoom(arg, ev)
+    if not self.zoom_open then
+        return false
+    end
+    self:setHover(self:zoomAt(ev.pos))
+    return true
+end
+
+function MagnifierButton:onHoldEnd(arg, ev)
+    local active = self.hold_active
+    self.hold_active = false
+    if not self.zoom_open then
+        return active
+    end
+    local value = ev and ev.pos and self:zoomAt(ev.pos)
+    if value then
+        self:selectZoom(value)
+    end
+    return true
+end
+
+function MagnifierButton:onGesture(ev)
+    if self.zoom_open and ev.ges == "tap" then
+        local value = self:zoomAt(ev.pos)
+        if value then
+            self:selectZoom(value)
+            return true
+        end
+    end
+    return InputContainer.onGesture(self, ev)
+end
+
+function MagnifierButton:paintZoomMenu(bb)
+    local centers = self:chipCenters()
+    for i = 1, #centers do
+        local c = centers[i]
+        local x = c.x - CHIP_R
+        local y = c.y - CHIP_R
+        local label = self.labels[i]
+        if self.zoom == ZOOMS[i] then
+            bb:paintRoundedRect(x, y, CHIP, CHIP, Blitbuffer.COLOR_BLACK, CHIP_R)
+            label = self.labels_on[i]
+        else
+            local background = Blitbuffer.COLOR_WHITE
+            if self.hover == ZOOMS[i] then
+                background = Blitbuffer.COLOR_LIGHT_GRAY
+            end
+            bb:paintRoundedRect(x, y, CHIP, CHIP, background, CHIP_R)
+            bb:paintBorder(x, y, CHIP, CHIP, BORDER, Blitbuffer.COLOR_BLACK,
+                CHIP_R, false)
+        end
+        local size = label:getSize()
+        label:paintTo(bb,
+            c.x - math.floor(size.w / 2),
+            c.y - math.floor(size.h / 2))
+    end
+end
+
+-- A 45-degree band clipped to the disc, with anti-aliased edges.
+function MagnifierButton:paintSlash(bb, x, y, thickness, value, full)
+    local cx = x + SIZE / 2
+    local cy = y + SIZE / 2
+    local radius = SIZE * 0.43
+    local half = thickness / math.sqrt(2)
+    local top = y
+    local right = x + SIZE - 1
+    for py = top, y + SIZE - 1 do
+        local center = right - (py - top)
+        local lo = math.floor(center - half - 0.5)
+        local hi = math.ceil(center + half + 0.5)
+        for px = lo, hi do
+            local cov = half + 0.5 - math.abs(px + 0.5 - center)
+            if cov > 0 then
+                local dx = px + 0.5 - cx
+                local dy = py + 0.5 - cy
+                local inside = radius + 0.5 - math.sqrt(dx * dx + dy * dy)
+                if inside < cov then
+                    cov = inside
+                end
+                if cov >= 1 then
+                    bb:setPixel(px, py, full)
+                elseif cov > 0 then
+                    bb:setPixelBlend(px, py, Blitbuffer.Color8A(
+                        value, math.floor(cov * 255 + 0.5)))
+                end
+            end
+        end
+    end
+end
+
+function MagnifierButton:paintButton(bb)
+    local x, y = self.dimen.x, self.dimen.y
+    local ix = x + math.floor((SIZE - ICON) / 2)
+    local iy = y + math.floor((SIZE - ICON) / 2)
+    if self.on then
+        bb:paintRoundedRect(x, y, SIZE, SIZE, Blitbuffer.COLOR_BLACK, DISC_R)
+        bb:paintBorder(x, y, SIZE, SIZE, BORDER, Blitbuffer.COLOR_WHITE,
+            DISC_R, false)
+        -- A white glyph: compose black on white, then invert the patch.
+        bb:paintRect(ix, iy, ICON, ICON, Blitbuffer.COLOR_WHITE)
+        self.icon:paintTo(bb, ix, iy)
+        bb:invertRect(ix, iy, ICON, ICON)
+    else
+        bb:paintRoundedRect(x, y, SIZE, SIZE, Blitbuffer.COLOR_WHITE, DISC_R)
+        bb:paintBorder(x, y, SIZE, SIZE, BORDER, Blitbuffer.COLOR_BLACK,
+            DISC_R, false)
+        self.icon:paintTo(bb, ix, iy)
+        self:paintSlash(bb, x, y, BORDER * 3, 0xFF,
+            Blitbuffer.COLOR_WHITE)
+        self:paintSlash(bb, x, y, BORDER, 0x00, Blitbuffer.COLOR_BLACK)
+    end
+end
+
+-- The dialog paints us; positions are screen coordinates held in dimen.
+function MagnifierButton:paintTo(bb)
+    if self.zoom_open then
+        self:paintZoomMenu(bb)
+    end
+    self:paintButton(bb)
+end
+
+function MagnifierButton:place(range)
+    local size = self.dimen.w
+    local x = range.x + range.w - MARGIN - size
+    local y = range.y - GAP - size
+    x = math.max(MARGIN, math.min(x, Screen:getWidth() - MARGIN - size))
+    if y < MARGIN then
+        y = MARGIN
+    end
+    if self.dimen.x == x and self.dimen.y == y then
+        return false
+    end
+    self.dimen.x = x
+    self.dimen.y = y
+    return true
+end
+
+return MagnifierButton
