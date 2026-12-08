@@ -46,3 +46,5 @@ If you find the plugin useful, you can buy me a coffee:
 AGPL-3.0, the same as KOReader and Meguru. See [LICENSE](LICENSE).
 
 The magnifier icon is `search-sparkles` from [Lucide](https://lucide.dev) (ISC license). See [assets/LICENSE-lucide.txt](assets/LICENSE-lucide.txt).
+
+#### My [User Patches](https://github.com/Craftwork2720/koreader-patches) for KOReader. ❤️
