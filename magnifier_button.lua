@@ -21,7 +21,30 @@ local CHIP = math.floor(SIZE * 0.72)
 local CHIP_R = math.floor(CHIP / 2)
 local ORBIT = math.floor(SIZE * 1.12)
 local CHIP_GAP = math.max(2, Screen:scaleBySize(6))
-local DISC_R = math.floor(SIZE / 2)
+
+local function clamp01(v)
+    return v < 0 and 0 or (v > 1 and 1 or v)
+end
+
+-- paintRoundedRect has no edge smoothing, so the disc is blitted from here.
+local function renderDisc(size, fill, ring, ring_w)
+    local bb = Blitbuffer.new(size, size, Blitbuffer.TYPE_BB8A)
+    local c = size / 2
+    for py = 0, size - 1 do
+        for px = 0, size - 1 do
+            local dx, dy = px + 0.5 - c, py + 0.5 - c
+            local d = math.sqrt(dx * dx + dy * dy)
+            local cover = clamp01(c - d + 0.5)
+            if cover > 0 then
+                local ring_mix = clamp01(d - (c - ring_w) + 0.5)
+                local value = fill * (1 - ring_mix) + ring * ring_mix
+                bb:setPixel(px, py, Blitbuffer.Color8A(
+                    math.floor(value + 0.5), math.floor(cover * 255 + 0.5)))
+            end
+        end
+    end
+    return bb
+end
 
 local MagnifierButton = InputContainer:extend{
     name = "MagnifierButton",
@@ -70,6 +93,11 @@ function MagnifierButton:init()
             fgcolor = Blitbuffer.COLOR_WHITE,
         }
     end
+    self.disc_on = renderDisc(SIZE, 0x00, 0xFF, BORDER)
+    self.disc_off = renderDisc(SIZE, 0xFF, 0x00, BORDER)
+    self.chip_sel = renderDisc(CHIP, 0x00, 0x00, BORDER)
+    self.chip_norm = renderDisc(CHIP, 0xFF, 0x00, BORDER)
+    self.chip_hover = renderDisc(CHIP, 0xCC, 0x00, BORDER)
 end
 
 function MagnifierButton:free(full)
@@ -78,6 +106,11 @@ function MagnifierButton:free(full)
         self.labels_on[i]:free()
     end
     self.icon:free()
+    self.disc_on:free()
+    self.disc_off:free()
+    self.chip_sel:free()
+    self.chip_norm:free()
+    self.chip_hover:free()
     InputContainer.free(self, full)
 end
 
@@ -256,18 +289,14 @@ function MagnifierButton:paintZoomMenu(bb)
         local x = c.x - CHIP_R
         local y = c.y - CHIP_R
         local label = self.labels[i]
+        local disc = self.chip_norm
         if self.zoom == ZOOMS[i] then
-            bb:paintRoundedRect(x, y, CHIP, CHIP, Blitbuffer.COLOR_BLACK, CHIP_R)
+            disc = self.chip_sel
             label = self.labels_on[i]
-        else
-            local background = Blitbuffer.COLOR_WHITE
-            if self.hover == ZOOMS[i] then
-                background = Blitbuffer.COLOR_LIGHT_GRAY
-            end
-            bb:paintRoundedRect(x, y, CHIP, CHIP, background, CHIP_R)
-            bb:paintBorder(x, y, CHIP, CHIP, BORDER, Blitbuffer.COLOR_BLACK,
-                CHIP_R, false)
+        elseif self.hover == ZOOMS[i] then
+            disc = self.chip_hover
         end
+        bb:alphablitFrom(disc, x, y, 0, 0, CHIP, CHIP)
         local size = label:getSize()
         label:paintTo(bb,
             c.x - math.floor(size.w / 2),
@@ -312,17 +341,13 @@ function MagnifierButton:paintButton(bb)
     local ix = x + math.floor((SIZE - ICON) / 2)
     local iy = y + math.floor((SIZE - ICON) / 2)
     if self.on then
-        bb:paintRoundedRect(x, y, SIZE, SIZE, Blitbuffer.COLOR_BLACK, DISC_R)
-        bb:paintBorder(x, y, SIZE, SIZE, BORDER, Blitbuffer.COLOR_WHITE,
-            DISC_R, false)
+        bb:alphablitFrom(self.disc_on, x, y, 0, 0, SIZE, SIZE)
         -- A white glyph: compose black on white, then invert the patch.
         bb:paintRect(ix, iy, ICON, ICON, Blitbuffer.COLOR_WHITE)
         self.icon:paintTo(bb, ix, iy)
         bb:invertRect(ix, iy, ICON, ICON)
     else
-        bb:paintRoundedRect(x, y, SIZE, SIZE, Blitbuffer.COLOR_WHITE, DISC_R)
-        bb:paintBorder(x, y, SIZE, SIZE, BORDER, Blitbuffer.COLOR_BLACK,
-            DISC_R, false)
+        bb:alphablitFrom(self.disc_off, x, y, 0, 0, SIZE, SIZE)
         self.icon:paintTo(bb, ix, iy)
         self:paintSlash(bb, x, y, BORDER * 3, 0xFF,
             Blitbuffer.COLOR_WHITE)
