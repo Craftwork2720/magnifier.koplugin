@@ -1,5 +1,9 @@
 # Magnifier
 
+<p align="center">
+  <a href="https://github.com/Craftwork2720/magnifier.koplugin/releases/latest/download/magnifier.koplugin.zip"><img src="https://img.shields.io/badge/Download-magnifier.koplugin.zip-B45309?style=for-the-badge&logo=github&logoColor=white&labelColor=1f2328" alt="Download magnifier.koplugin.zip"></a>
+</p>
+
 A magnifier for KOReader. Long-press a page and a bubble shows that spot enlarged.
 
 Works with PDF, CBZ and other fixed-layout documents, and with [Meguru](https://github.com/Craftwork2720/meguru). No configuration needed.
