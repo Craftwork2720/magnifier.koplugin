@@ -189,7 +189,7 @@ function Engine.show(st)
     if type(doc.spreadPageAt) == "function" then
         local ok_spread, page, x, y = pcall(doc.spreadPageAt, doc,
             pos.page, pos.x, pos.y)
-        if ok_spread then
+        if ok_spread and page and tonumber(x) and tonumber(y) then
             pos.page, pos.x, pos.y = page, x, y
         end
     end
