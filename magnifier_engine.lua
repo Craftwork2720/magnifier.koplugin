@@ -128,12 +128,40 @@ local function pageDims(doc, page)
     return dims
 end
 
+-- Stock drawPagePart fits the crop to the screen, though the bubble is smaller.
+local function renderBubbleSized(doc, page, rect, out_w, out_h)
+    local zoom = math.min(out_w / rect.w, out_h / rect.h)
+    local native = Geom:new{ x = rect.x, y = rect.y, w = rect.w, h = rect.h }
+    local ok_tr, scaled = pcall(doc.transformRect, doc, native, zoom, 0)
+    if not (ok_tr and scaled) then
+        return nil
+    end
+    native.scaled_rect = scaled
+    local ok_rp, tile = pcall(doc.renderPage, doc, page, native, zoom, 0,
+        1.0, 1.0, true)
+    if not (ok_rp and tile and tile.bb) then
+        return nil
+    end
+    return tile.bb
+end
+
 -- A crop the engine owns: drawPagePart's tile belongs to the document cache.
 local function renderRegion(doc, page, rect, out_w, out_h)
-    -- The extra size arguments are Meguru's; stock documents ignore them.
-    local ok, bb = pcall(doc.drawPagePart, doc, page, rect, 0, out_w, out_h)
-    if not (ok and bb) then
-        return nil
+    local bb
+    -- Meguru already renders at the requested size; stock drawPagePart does not.
+    if type(doc.releasePanelTile) ~= "function"
+            and type(doc.renderPage) == "function"
+            and type(doc.transformRect) == "function" then
+        bb = renderBubbleSized(doc, page, rect, out_w, out_h)
+    end
+    if not bb then
+        -- The extra size arguments are Meguru's; stock documents ignore them.
+        local ok, from_doc = pcall(doc.drawPagePart, doc, page, rect, 0,
+            out_w, out_h)
+        if not (ok and from_doc) then
+            return nil
+        end
+        bb = from_doc
     end
     local iw, ih = bb:getWidth(), bb:getHeight()
     local own
