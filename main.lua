@@ -5,6 +5,7 @@ local Dispatcher = require("dispatcher")
 local Notification = require("ui/widget/notification")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
+local logger = require("logger")
 local _ = require("gettext")
 
 local Button = require("magnifier_button")
@@ -12,6 +13,14 @@ local Engine = require("magnifier_engine")
 
 local Screen = Device.screen
 local ACTION_NAMES = { "magnifier_show", "magnifier_toggle", "magnifier_zoom" }
+
+-- One failing cleanup step must not stop the others or break closing the book.
+local function safe(fn, ...)
+    local ok, err = pcall(fn, ...)
+    if not ok then
+        logger.warn("Magnifier: cleanup failed:", err)
+    end
+end
 
 local Magnifier = WidgetContainer:extend{
     name = "magnifier",
@@ -281,8 +290,12 @@ function Magnifier:onMagnifierShow(ges)
         self._persistent = false
         pcall(Engine.finish, ui)
         local ok, shown = pcall(Engine.start, ui, ges.pos)
-        if ok and shown and not is_hold then
-            self._persistent = true
+        if ok and shown then
+            if is_hold then
+                self._owns_hold = true
+            else
+                self._persistent = true
+            end
         end
         return true
     end
@@ -322,11 +335,13 @@ function Magnifier:wrapHighlight()
     local plugin = self
     local orig_hold = hl.onHold
     hl.onHold = function(this, arg, ges)
+        plugin._owns_hold = false
         if plugin.enabled and ges and ges.pos then
             this:clear()
             plugin._persistent = false
             local ok, shown = pcall(Engine.start, plugin.ui, ges.pos)
             if ok and shown then
+                plugin._owns_hold = true
                 return true
             end
         end
@@ -341,9 +356,15 @@ function Magnifier:wrapHighlight()
         return orig_pan(this, arg, ges)
     end
     local orig_release = hl.onHoldRelease
+    -- A hold the magnifier took never reached KOReader, so its release is ours too.
     hl.onHoldRelease = function(this, ...)
+        local owned = plugin._owns_hold
+        plugin._owns_hold = false
         plugin._persistent = false
         pcall(Engine.finish, plugin.ui)
+        if owned then
+            return true
+        end
         return orig_release(this, ...)
     end
     -- A magnifier started without a finger has no release to end it; a tap does.
@@ -367,16 +388,18 @@ function Magnifier:onPageUpdate()
     end
 end
 
+function Magnifier:cleanup()
+    safe(self.hideButton, self)
+    safe(self.unregisterActions, self)
+    safe(Engine.close, self.ui and self.ui._magnifier_state)
+end
+
 function Magnifier:onCloseWidget()
-    self:hideButton()
-    self:unregisterActions()
-    Engine.close(self.ui and self.ui._magnifier_state)
+    self:cleanup()
 end
 
 function Magnifier:onCloseDocument()
-    self:hideButton()
-    self:unregisterActions()
-    Engine.close(self.ui and self.ui._magnifier_state)
+    self:cleanup()
 end
 
 return Magnifier
