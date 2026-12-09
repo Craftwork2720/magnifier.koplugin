@@ -30,9 +30,11 @@ LICENSE            AGPL-3.0, same as KOReader
 ## Invariants
 
 - **No Meguru dependency.** Never `require("meguru/...")`; use stock KOReader APIs only.
-  Meguru is read through duck typing: an optional `spreadPageAt`, an optional
-  `releasePanelTile`, and the extra `tw`/`th` arguments `drawPagePart` accepts on its side
-  but stock documents ignore. Anything that checks for these must stay inert elsewhere.
+  Meguru is read through duck typing: an optional `spreadPageAt` (its fourth return is
+  the page's scale inside the pair), an optional `releasePanelTile`, an optional
+  `getPageDims` for one page's size inside a spread, and the extra `tw`/`th` arguments
+  `drawPagePart` accepts on its side but stock documents ignore. Anything that checks
+  for these must stay inert elsewhere.
 - **The document owns its tiles.** The buffer `drawPagePart` returns belongs to the document
   cache; copy or scale it into a buffer this plugin owns and frees. When the document has
   `releasePanelTile`, hand its tile back after copying so the page LRU is not filled with

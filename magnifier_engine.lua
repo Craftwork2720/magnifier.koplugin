@@ -114,6 +114,15 @@ end
 
 -- The page's own size, in the space screenToPageTransform answers in.
 local function pageDims(doc, page)
+    -- Meguru's native dimensions answer for the pair; getPageDims is one page.
+    if type(doc.getPageDims) == "function" then
+        local ok_page, dims = pcall(doc.getPageDims, doc, page)
+        if ok_page and type(dims) == "table"
+                and (tonumber(dims.w) or 0) >= 1
+                and (tonumber(dims.h) or 0) >= 1 then
+            return dims
+        end
+    end
     local ok, dims = pcall(doc.getNativePageDimensions, doc, page)
     if not (ok and type(dims) == "table"
             and (tonumber(dims.w) or 0) >= 1
@@ -208,11 +217,15 @@ function Engine.show(st)
         return false
     end
     -- Meguru pairs two pages; a stock document has no such seam.
+    local page_scale = 1
     if type(doc.spreadPageAt) == "function" then
-        local ok_spread, page, x, y = pcall(doc.spreadPageAt, doc,
+        local ok_spread, page, x, y, s = pcall(doc.spreadPageAt, doc,
             pos.page, pos.x, pos.y)
         if ok_spread and page and tonumber(x) and tonumber(y) then
             pos.page, pos.x, pos.y = page, x, y
+            if tonumber(s) and s > 0 then
+                page_scale = s
+            end
         end
     end
 
@@ -225,7 +238,10 @@ function Engine.show(st)
     local level = levelValue()
     -- The page's scale as it is drawn now; the level is a multiple of that.
     local view_zoom = tonumber(pos.zoom)
-    if not (view_zoom and view_zoom > 0) then
+    if view_zoom and view_zoom > 0 then
+        -- A spread page can be scaled inside the pair; fold its scale back in.
+        view_zoom = view_zoom * page_scale
+    else
         view_zoom = math.min(sw / dims.w, sh / dims.h)
     end
     local scale = view_zoom * level
