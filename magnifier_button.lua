@@ -8,10 +8,10 @@ local GestureRange = require("ui/gesturerange")
 local ImageWidget = require("ui/widget/imagewidget")
 local InputContainer = require("ui/widget/container/inputcontainer")
 local TextWidget = require("ui/widget/textwidget")
+local Zoom = require("magnifier_zoom")
 
 local Screen = Device.screen
 
-local ZOOMS = { 2, 3, 4 }
 local SIZE = Screen:scaleBySize(56)
 local BORDER = math.max(1, Screen:scaleBySize(2))
 local MARGIN = Screen:scaleBySize(8)
@@ -53,7 +53,8 @@ local MagnifierButton = InputContainer:extend{
 function MagnifierButton:init()
     self.dimen = Geom:new{ x = 0, y = 0, w = SIZE, h = SIZE }
     self.zoom_open = false
-    self.zoom = tonumber(self.zoom) or 3
+    self.zooms = self.zooms or Zoom.list()
+    self.zoom = tonumber(self.zoom) or Zoom.DEFAULT
     self.hover = nil
     self.ges_events.TapToggle = {
         GestureRange:new{
@@ -81,20 +82,38 @@ function MagnifierButton:init()
         alpha = true,
         is_icon = true,
     }
-    local face = Font:getFace("cfont", 16)
+    self.face = Font:getFace("cfont", 16)
     self.labels = {}
     self.labels_on = {}
-    for i = 1, #ZOOMS do
-        local text = string.format("%d×", ZOOMS[i])
-        self.labels[i] = TextWidget:new{ text = text, face = face }
-        self.labels_on[i] = TextWidget:new{
-            text = text,
-            face = face,
-            fgcolor = Blitbuffer.COLOR_WHITE,
-        }
+    for i = 1, #self.zooms do
+        self:buildLabel(i)
     end
     self.disc_on = renderDisc(SIZE, 0x00, 0xFF, BORDER)
     self.disc_off = renderDisc(SIZE, 0xFF, 0x00, BORDER)
+end
+
+function MagnifierButton:buildLabel(i)
+    if self.labels[i] then
+        self.labels[i]:free()
+        self.labels_on[i]:free()
+    end
+    local text = string.format("%g×", self.zooms[i])
+    self.labels[i] = TextWidget:new{ text = text, face = self.face }
+    self.labels_on[i] = TextWidget:new{
+        text = text,
+        face = self.face,
+        fgcolor = Blitbuffer.COLOR_WHITE,
+    }
+end
+
+-- The slots changed (edited elsewhere): rebuild only the labels that differ.
+function MagnifierButton:setZooms(zooms)
+    for i = 1, #self.zooms do
+        if zooms[i] and self.zooms[i] ~= zooms[i] then
+            self.zooms[i] = zooms[i]
+            self:buildLabel(i)
+        end
+    end
 end
 
 -- The zoom chips are rendered on first use: most menu openings never need them.
@@ -140,7 +159,7 @@ function MagnifierButton:chipCenters()
     local max_dy = cy - MARGIN - CHIP_R
     if max_dy >= ORBIT then
         local angles = { 180, 135, 90 }
-        for i = 1, #ZOOMS do
+        for i = 1, #self.zooms do
             local angle = math.rad(angles[i])
             centers[i] = {
                 x = cx + math.floor(ORBIT * math.cos(angle) + 0.5),
@@ -153,15 +172,15 @@ function MagnifierButton:chipCenters()
     else
         local step = CHIP + CHIP_GAP
         local right = self.dimen.x - CHIP_GAP - CHIP_R
-        for i = 1, #ZOOMS do
+        for i = 1, #self.zooms do
             centers[i] = {
-                x = right - (#ZOOMS - i) * step,
+                x = right - (#self.zooms - i) * step,
                 y = cy,
             }
         end
         local shift = MARGIN - (centers[1].x - CHIP_R)
         if shift > 0 then
-            for i = 1, #ZOOMS do
+            for i = 1, #self.zooms do
                 centers[i].x = centers[i].x + shift
             end
         end
@@ -191,8 +210,8 @@ function MagnifierButton:region()
     return region
 end
 
-function MagnifierButton:zoomAt(pos)
-    if not self.zoom_open then
+function MagnifierButton:chipAt(pos)
+    if not (self.zoom_open and pos) then
         return nil
     end
     local centers = self:chipCenters()
@@ -201,9 +220,14 @@ function MagnifierButton:zoomAt(pos)
         local dx = pos.x - c.x
         local dy = pos.y - c.y
         if dx * dx + dy * dy <= CHIP_R * CHIP_R then
-            return ZOOMS[i]
+            return i
         end
     end
+end
+
+function MagnifierButton:zoomAt(pos)
+    local index = self:chipAt(pos)
+    return index and self.zooms[index] or nil
 end
 
 function MagnifierButton:requestRepaint(old_region)
@@ -261,7 +285,8 @@ function MagnifierButton:onHoldZoom()
 end
 
 function MagnifierButton:onHoldPanZoom(arg, ev)
-    if not self.zoom_open then
+    -- Only a hold that began on the button slides between chips.
+    if not (self.hold_active and self.zoom_open) then
         return false
     end
     self:setHover(self:zoomAt(ev.pos))
@@ -271,7 +296,8 @@ end
 function MagnifierButton:onHoldEnd(arg, ev)
     local active = self.hold_active
     self.hold_active = false
-    if not self.zoom_open then
+    -- A hold that began on a chip is an edit, not a pick.
+    if not (active and self.zoom_open) then
         return active
     end
     local value = ev and ev.pos and self:zoomAt(ev.pos)
@@ -288,6 +314,15 @@ function MagnifierButton:onGesture(ev)
             self:selectZoom(value)
             return true
         end
+    elseif self.zoom_open and ev.ges == "hold" then
+        -- Long-press a chip to set its own level.
+        local index = self:chipAt(ev.pos)
+        if index then
+            if self.on_edit then
+                self.on_edit(index, self.zooms[index])
+            end
+            return true
+        end
     end
     return InputContainer.onGesture(self, ev)
 end
@@ -301,10 +336,10 @@ function MagnifierButton:paintZoomMenu(bb)
         local y = c.y - CHIP_R
         local label = self.labels[i]
         local disc = self.chip_norm
-        if self.zoom == ZOOMS[i] then
+        if self.zoom == self.zooms[i] then
             disc = self.chip_sel
             label = self.labels_on[i]
-        elseif self.hover == ZOOMS[i] then
+        elseif self.hover == self.zooms[i] then
             disc = self.chip_hover
         end
         bb:alphablitFrom(disc, x, y, 0, 0, CHIP, CHIP)

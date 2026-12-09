@@ -20,6 +20,7 @@ Meguru books alike.
 main.lua           plugin class: Dispatcher actions, hold hooks, lifecycle
 magnifier_engine.lua   geometry, crop rendering, bubble drawing, the view module
 magnifier_button.lua   round on/off button and zoom menu, above the bottom menu
+magnifier_zoom.lua     the three editable zoom slots and the level in use
 assets/            Lucide search-sparkles glyph and its licence
 _meta.lua          plugin metadata; its version is the release version
 README.md          user-facing usage and settings
@@ -49,8 +50,9 @@ LICENSE            AGPL-3.0, same as KOReader
 - **A magnifier with no finger has no release.** The show action bound to a non-hold gesture,
   a key or a profile leaves a persistent bubble; a tap on the page, a page turn, or the
   action invoked without a gesture closes it.
-- **Settings are plugin-wide**, in `G_reader_settings`: `magnifier_enabled` (nil means on) and
-  `magnifier_zoom` (`2`, `3` or `4`; default `3`). There are no per-book settings.
+- **Settings are plugin-wide**, in `G_reader_settings`: `magnifier_enabled` (nil means on),
+  `magnifier_zooms` (three editable slots, default `2`, `3`, `4`) and `magnifier_zoom`
+  (the level in use, `1`–`8` in `0.1` steps; default `3`). There are no per-book settings.
 - **Zoom is a multiple of the displayed page.** The scale is the view's own page scale
   (`pos.zoom`) times the level, not a multiple of the file's pixels. The bubble window is
   fixed, so a higher level shows less of the page at a larger size.
@@ -70,7 +72,8 @@ LICENSE            AGPL-3.0, same as KOReader
 - **The zoom menu belongs to the button.** A long-press fans out three round chips
   (an arc above, or a row to the left when the arc has no room). Taps and slides over
   a chip are consumed; a release or tap on one saves `magnifier_zoom` and leaves the
-  menu open. Its `TextWidget` labels are owned by the button and freed with it.
+  menu open. A long-press on a chip edits its slot through an input dialog. Its
+  `TextWidget` labels are owned by the button and freed with it.
 - **The frame is a rounded ring.** The content is blitted row by row, clipped to the outer
   silhouette, and the frame then paints the ring between the outer rounded rectangle and
   the inner window. Nothing may be painted outside the outer rectangle: the page under

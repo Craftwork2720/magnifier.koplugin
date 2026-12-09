@@ -5,6 +5,7 @@ local Device = require("device")
 local Geom = require("ui/geometry")
 local RenderImage = require("ui/renderimage")
 local UIManager = require("ui/uimanager")
+local Zoom = require("magnifier_zoom")
 local logger = require("logger")
 
 local Screen = Device.screen
@@ -21,9 +22,6 @@ local LANDSCAPE_MAX_W = 0.55
 local LANDSCAPE_ASPECT = 1.25
 local GAP = 44
 
--- The level's default; the menu stores 2, 3 or 4.
-local ZOOM_DEFAULT = 3
-
 -- Screen-scaled distances: margins, frame and corners.
 local MARGIN = 4
 local BORDER = 2
@@ -36,11 +34,7 @@ local function scaled(n)
 end
 
 local function levelValue()
-    local level = tonumber(G_reader_settings:readSetting("magnifier_zoom"))
-    if level and level >= 1 and level <= 5 then
-        return level
-    end
-    return ZOOM_DEFAULT
+    return Zoom.current()
 end
 
 local function clamp(value, lo, hi)

@@ -10,6 +10,7 @@ local _ = require("gettext")
 
 local Button = require("magnifier_button")
 local Engine = require("magnifier_engine")
+local Zoom = require("magnifier_zoom")
 
 local Screen = Device.screen
 local ACTION_NAMES = { "magnifier_show", "magnifier_toggle", "magnifier_zoom" }
@@ -33,11 +34,7 @@ function Magnifier:init()
 end
 
 function Magnifier:zoom()
-    local value = tonumber(G_reader_settings:readSetting("magnifier_zoom"))
-    if value and value >= 1 and value <= 5 then
-        return value
-    end
-    return 3
+    return Zoom.current()
 end
 
 function Magnifier:setEnabled(enabled)
@@ -72,6 +69,10 @@ function Magnifier:showButton(dialog)
     local button = Button:new{
         assets_dir = assets,
         zoom = self:zoom(),
+        zooms = Zoom.list(),
+        on_edit = function(index, current)
+            plugin:editZoom(index, current)
+        end,
         on_toggle = function()
             plugin:setEnabled(not plugin.enabled)
         end,
@@ -225,12 +226,23 @@ function Magnifier:registerActions()
         title = _("Magnifier: on/off"),
         paging = true,
     })
+    self:registerZoomAction()
+end
+
+-- Dispatcher keeps the first registration, so the old one is removed first.
+function Magnifier:registerZoomAction()
+    local zooms = Zoom.list()
+    local labels = {}
+    for i = 1, #zooms do
+        labels[i] = string.format("%g×", zooms[i])
+    end
+    Dispatcher:removeAction("magnifier_zoom")
     Dispatcher:registerAction("magnifier_zoom", {
         category = "string",
         event = "MagnifierSetZoom",
         title = _("Magnifier: zoom"),
-        args = { 2, 3, 4 },
-        toggle = { "2×", "3×", "4×" },
+        args = zooms,
+        toggle = labels,
         paging = true,
     })
 end
@@ -251,8 +263,8 @@ function Magnifier:onMagnifierToggle()
 end
 
 function Magnifier:setZoom(value)
-    local zoom = tonumber(value)
-    if not (zoom and zoom >= 1 and zoom <= 5) then
+    local zoom = Zoom.normalize(value)
+    if not zoom then
         return false
     end
     G_reader_settings:saveSetting("magnifier_zoom", zoom)
@@ -265,6 +277,79 @@ function Magnifier:setZoom(value)
         end
     end
     return true
+end
+
+-- A slot's new level; the chip that was selected stays selected.
+function Magnifier:setZoomSlot(index, value)
+    local old = Zoom.list()[index]
+    if not Zoom.setSlot(index, value) then
+        return false
+    end
+    if old and self:zoom() == old then
+        G_reader_settings:saveSetting("magnifier_zoom", Zoom.list()[index])
+    end
+    local button = self._button
+    if button then
+        button:setZooms(Zoom.list())
+        button:setZoom(self:zoom())
+        local dialog = self._dialog
+        if dialog then
+            UIManager:setDirty(dialog, "ui", button:region())
+        end
+    end
+    self:registerZoomAction()
+    return true
+end
+
+function Magnifier:editZoom(index, current)
+    local InputDialog = require("ui/widget/inputdialog")
+    local plugin = self
+    local dialog
+    local function apply(value)
+        UIManager:close(dialog)
+        plugin:setZoomSlot(index, value)
+    end
+    dialog = InputDialog:new{
+        title = _("Zoom level"),
+        description = string.format(_("A number from %g to %g, for example 1.5"),
+            Zoom.MIN, Zoom.MAX),
+        input = string.format("%g", current or Zoom.DEFAULTS[index]),
+        input_type = "number",
+        buttons = {{
+            {
+                text = _("Cancel"),
+                id = "close",
+                callback = function()
+                    UIManager:close(dialog)
+                end,
+            },
+            {
+                text = _("Default"),
+                callback = function()
+                    apply(Zoom.DEFAULTS[index])
+                end,
+            },
+            {
+                text = _("Save"),
+                is_enter_default = true,
+                callback = function()
+                    local value = Zoom.normalize(dialog:getInputText())
+                    if not value then
+                        UIManager:show(Notification:new{
+                            text = string.format(
+                                _("Enter a number from %g to %g"),
+                                Zoom.MIN, Zoom.MAX),
+                            timeout = 2,
+                        })
+                        return
+                    end
+                    apply(value)
+                end,
+            },
+        }},
+    }
+    UIManager:show(dialog)
+    dialog:onShowKeyboard()
 end
 
 function Magnifier:onMagnifierSetZoom(value)
