@@ -464,10 +464,10 @@ function Magnifier:wrapHighlight()
     end
 end
 
--- A magnifier shown without a finger has no release; a page turn ends it too.
+-- A page turn ends a finger-held magnifier and a persistent one alike.
 -- Not consumed: PageUpdate is a notification other reader modules still need.
 function Magnifier:onPageUpdate()
-    if self._persistent then
+    if self._persistent or Engine.active(self.ui) then
         self._persistent = false
         pcall(Engine.finish, self.ui)
     end
