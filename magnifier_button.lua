@@ -95,6 +95,13 @@ function MagnifierButton:init()
     end
     self.disc_on = renderDisc(SIZE, 0x00, 0xFF, BORDER)
     self.disc_off = renderDisc(SIZE, 0xFF, 0x00, BORDER)
+end
+
+-- The zoom chips are rendered on first use: most menu openings never need them.
+function MagnifierButton:ensureChips()
+    if self.chip_sel then
+        return
+    end
     self.chip_sel = renderDisc(CHIP, 0x00, 0x00, BORDER)
     self.chip_norm = renderDisc(CHIP, 0xFF, 0x00, BORDER)
     self.chip_hover = renderDisc(CHIP, 0xCC, 0x00, BORDER)
@@ -108,9 +115,12 @@ function MagnifierButton:free(full)
     self.icon:free()
     self.disc_on:free()
     self.disc_off:free()
-    self.chip_sel:free()
-    self.chip_norm:free()
-    self.chip_hover:free()
+    if self.chip_sel then
+        self.chip_sel:free()
+        self.chip_norm:free()
+        self.chip_hover:free()
+        self.chip_sel, self.chip_norm, self.chip_hover = nil, nil, nil
+    end
     InputContainer.free(self, full)
 end
 
@@ -283,6 +293,7 @@ function MagnifierButton:onGesture(ev)
 end
 
 function MagnifierButton:paintZoomMenu(bb)
+    self:ensureChips()
     local centers = self:chipCenters()
     for i = 1, #centers do
         local c = centers[i]
