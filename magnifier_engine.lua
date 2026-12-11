@@ -196,6 +196,80 @@ local function renderRegion(doc, page, rect, out_w, out_h)
     return own
 end
 
+-- The content size the screen leaves for the bubble at this finger position.
+function Engine.bubbleSpan(at)
+    local sw, sh = Screen:getWidth(), Screen:getHeight()
+    local margin, gap, border = scaled(MARGIN), scaled(GAP), scaled(BORDER)
+    local want_w, want_h
+    if sw > sh then
+        -- Beside the finger: the roomier side is the width budget.
+        local left_room = at.x - gap - margin
+        local right_room = sw - margin - at.x - gap
+        local room = math.max(left_room, right_room) - 2 * border
+        want_w = math.max(1, math.min(math.floor(sw * LANDSCAPE_MAX_W), room))
+        want_h = math.max(1, math.floor(want_w / LANDSCAPE_ASPECT))
+        local max_h = sh - 2 * margin - 2 * border
+        if max_h >= 1 and want_h > max_h then
+            want_h = max_h
+            want_w = math.max(1, math.floor(want_h * LANDSCAPE_ASPECT))
+        end
+    else
+        want_w = math.floor(sw * BUBBLE_W)
+        want_h = math.floor(sh * BUBBLE_H)
+        -- Keep it short enough that at least one of above and below always fits.
+        local max_h = math.floor(sh / 2) - gap - margin - 2 * border
+        if max_h >= 1 and want_h > max_h then
+            want_w = math.max(1, math.floor(want_w * max_h / want_h))
+            want_h = max_h
+        end
+    end
+    return want_w, want_h, border
+end
+
+-- A source crop scaled by `scale`, inside the bubble and the source's bounds.
+function Engine.fitBubble(want_w, want_h, scale, max_w, max_h)
+    local src_w = math.min(math.floor(want_w / scale), max_w)
+    local src_h = math.min(math.floor(want_h / scale), max_h)
+    if src_w < 1 or src_h < 1 then
+        return nil
+    end
+    return src_w, src_h, math.floor(src_w * scale + 0.5),
+        math.floor(src_h * scale + 0.5)
+end
+
+-- Where a box of ow x oh goes, clear of the finger.
+function Engine.placeBubble(at, ow, oh)
+    local sw, sh = Screen:getWidth(), Screen:getHeight()
+    local margin, gap = scaled(MARGIN), scaled(GAP)
+    local bx, by
+    if sw > sh then
+        -- Beside the finger, vertically centred and clamped to the screen.
+        local left_room = at.x - gap - margin
+        local right_room = sw - margin - at.x - gap
+        if right_room >= left_room then
+            bx = math.floor(at.x + gap + 0.5)
+        else
+            bx = math.floor(at.x - gap - ow + 0.5)
+        end
+        bx = clamp(bx, margin, sw - margin - ow)
+        by = clamp(math.floor(at.y - oh / 2 + 0.5), margin,
+            sh - margin - oh)
+    else
+        -- Above when it fits, otherwise below; both keep to the far side.
+        bx = sideShift(at.x, ow, gap, sw, margin)
+        local above = at.y - gap - margin
+        local below = sh - margin - at.y - gap
+        if above >= oh then
+            by = math.floor(at.y - gap - oh + 0.5)
+        elseif below >= oh then
+            by = math.floor(at.y + gap + 0.5)
+        else
+            by = margin
+        end
+    end
+    return bx, by
+end
+
 -- Renders the page around the finger and places the bubble clear of it.
 function Engine.show(st)
     local ui = st.ui
@@ -234,7 +308,6 @@ function Engine.show(st)
         return false
     end
     local sw, sh = Screen:getWidth(), Screen:getHeight()
-    local margin, gap, border = scaled(MARGIN), scaled(GAP), scaled(BORDER)
     local level = levelValue()
     -- The page's scale as it is drawn now; the level is a multiple of that.
     local view_zoom = tonumber(pos.zoom)
@@ -245,65 +318,14 @@ function Engine.show(st)
         view_zoom = math.min(sw / dims.w, sh / dims.h)
     end
     local scale = view_zoom * level
-    local landscape = sw > sh
-    local want_w, want_h
-    local left_room, right_room
-    if landscape then
-        -- Beside the finger: the roomier side is the width budget.
-        left_room = at.x - gap - margin
-        right_room = sw - margin - at.x - gap
-        local room = math.max(left_room, right_room) - 2 * border
-        want_w = math.max(1, math.min(math.floor(sw * LANDSCAPE_MAX_W), room))
-        want_h = math.max(1, math.floor(want_w / LANDSCAPE_ASPECT))
-        local max_h = sh - 2 * margin - 2 * border
-        if max_h >= 1 and want_h > max_h then
-            want_h = max_h
-            want_w = math.max(1, math.floor(want_h * LANDSCAPE_ASPECT))
-        end
-    else
-        want_w = math.floor(sw * BUBBLE_W)
-        want_h = math.floor(sh * BUBBLE_H)
-        -- Keep it short enough that at least one of above and below always fits.
-        local max_h = math.floor(sh / 2) - gap - margin - 2 * border
-        if max_h >= 1 and want_h > max_h then
-            want_w = math.max(1, math.floor(want_w * max_h / want_h))
-            want_h = max_h
-        end
-    end
-    local src_w = math.min(math.floor(want_w / scale),
-        math.floor(dims.w))
-    local src_h = math.min(math.floor(want_h / scale),
-        math.floor(dims.h))
-    if src_w < 1 or src_h < 1 then
+    local want_w, want_h, border = Engine.bubbleSpan(at)
+    local src_w, src_h, out_w, out_h = Engine.fitBubble(want_w, want_h,
+        scale, math.floor(dims.w), math.floor(dims.h))
+    if not src_w then
         return false
     end
-    local out_w = math.floor(src_w * scale + 0.5)
-    local out_h = math.floor(src_h * scale + 0.5)
     local ow, oh = out_w + 2 * border, out_h + 2 * border
-    local bx, by
-    if landscape then
-        -- Beside the finger, vertically centred and clamped to the screen.
-        if right_room >= left_room then
-            bx = math.floor(at.x + gap + 0.5)
-        else
-            bx = math.floor(at.x - gap - ow + 0.5)
-        end
-        bx = clamp(bx, margin, sw - margin - ow)
-        by = clamp(math.floor(at.y - oh / 2 + 0.5), margin,
-            sh - margin - oh)
-    else
-        -- Above when it fits, otherwise below; both keep to the far side.
-        bx = sideShift(at.x, ow, gap, sw, margin)
-        local above = at.y - gap - margin
-        local below = sh - margin - at.y - gap
-        if above >= oh then
-            by = math.floor(at.y - gap - oh + 0.5)
-        elseif below >= oh then
-            by = math.floor(at.y + gap + 0.5)
-        else
-            by = margin
-        end
-    end
+    local bx, by = Engine.placeBubble(at, ow, oh)
 
     -- Clamped, not stretched: a crop of the page keeps the page's proportions.
     local sx = clamp(math.floor(pos.x - src_w / 2 + 0.5), 0,
@@ -410,20 +432,8 @@ local function paintFrame(bb, x, y, w, h, border, radius, color)
     end
 end
 
--- Called by ReaderView after the page and its highlights are drawn.
-function Engine.paint(st, bb, x, y)
-    local tile, box = st.tile, st.box
-    if not (st.showing and tile and box) then
-        return
-    end
-    local night = Screen.night_mode == true
-    local doc = st.ui and st.ui.document
-    local configurable = doc and doc.configurable
-    -- The page is pre-inverted in night mode by this document's own switch.
-    local invert = night and configurable ~= nil
-        and configurable.nightmode_document == 1
-    -- Night mode inverts the display, so the frame is drawn in the other ink.
-    local frame = night and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK
+-- Draws a finished tile in its bubble; the image viewer reuses this.
+function Engine.paintTile(bb, x, y, tile, box, invert, dither, frame)
     local b = box.border
     local ix = x + box.x + b
     local iw, ih = tile:getWidth(), tile:getHeight()
@@ -447,7 +457,7 @@ function Engine.paint(st, bb, x, y)
             local right = math.min(ix + iw, bx + box.w - od)
             if right > left then
                 local sx, sy = left - ix, row - b
-                if doc and doc.sw_dithering then
+                if dither then
                     bb:ditherblitFrom(tile, left, by + row, sx, sy,
                         right - left, 1)
                 else
@@ -461,7 +471,7 @@ function Engine.paint(st, bb, x, y)
 
         if mid_bottom > mid_top then
             local height = mid_bottom - mid_top
-            if doc and doc.sw_dithering then
+            if dither then
                 bb:ditherblitFrom(tile, ix, by + mid_top, 0, mid_top - b,
                     iw, height)
             else
@@ -483,6 +493,24 @@ function Engine.paint(st, bb, x, y)
     if not ok then
         logger.warn("Magnifier: paint failed:", err)
     end
+end
+
+-- Called by ReaderView after the page and its highlights are drawn.
+function Engine.paint(st, bb, x, y)
+    local tile, box = st.tile, st.box
+    if not (st.showing and tile and box) then
+        return
+    end
+    local night = Screen.night_mode == true
+    local doc = st.ui and st.ui.document
+    local configurable = doc and doc.configurable
+    -- The page is pre-inverted in night mode by this document's own switch.
+    local invert = night and configurable ~= nil
+        and configurable.nightmode_document == 1
+    -- Night mode inverts the display, so the frame is drawn in the other ink.
+    local frame = night and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK
+    Engine.paintTile(bb, x, y, tile, box, invert, doc and doc.sw_dithering,
+        frame)
 end
 
 -- The view module registered with ReaderView; a document with no hold is inert.
