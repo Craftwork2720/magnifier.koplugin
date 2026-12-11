@@ -23,7 +23,7 @@ Opening the bottom menu shows a magnifier button.
 - **Tap** the button to turn the magnifier on or off.
 - **Long-press** the button to open a radial menu and pick the zoom: 2×, 3×, or 4× by default. Long-press a zoom chip to set its own level (1 to 8, for example 1.5).
 - **Long-press** the page to open the magnifier. Lift your finger to close it.
-- In KOReader's image viewer, **long-press** the image to magnify it there too.
+- In KOReader's image viewer, **long-press** the image to magnify it there too. Tap the image to show the viewer's buttons; the round magnifier button appears above them.
 
 While it is on, the magnifier replaces the long-press panel zoom. Turn it off to get that back.
 

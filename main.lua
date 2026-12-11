@@ -399,7 +399,7 @@ function Magnifier:onMagnifierShow(ges)
 end
 
 function Magnifier:onReaderReady()
-    pcall(ImageViewerMagnifier.install)
+    pcall(ImageViewerMagnifier.install, self)
     if not (self.ui and self.ui.paging) then
         return
     end

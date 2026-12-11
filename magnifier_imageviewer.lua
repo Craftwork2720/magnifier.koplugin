@@ -6,6 +6,7 @@ local Geom = require("ui/geometry")
 local ImageViewer = require("ui/widget/imageviewer")
 local RenderImage = require("ui/renderimage")
 local UIManager = require("ui/uimanager")
+local Button = require("magnifier_button")
 local Engine = require("magnifier_engine")
 local Zoom = require("magnifier_zoom")
 
@@ -126,6 +127,74 @@ local function show(viewer, pos)
     return true
 end
 
+local function bottomOffset(viewer)
+    if viewer.buttons_visible and viewer.button_container then
+        local size = viewer.button_container:getSize()
+        if size and size.h then
+            return size.h
+        end
+    end
+    return 0
+end
+
+local function placeButton(viewer, button)
+    button:place(Geom:new{
+        x = 0,
+        y = Screen:getHeight() - bottomOffset(viewer),
+        w = Screen:getWidth(),
+        h = 0,
+    })
+end
+
+local function makeButton(viewer)
+    local plugin = MagnifierImageViewer.plugin
+    local assets = plugin and plugin.path and (plugin.path .. "/assets")
+    if not assets then
+        return nil
+    end
+    local button
+    button = Button:new{
+        assets_dir = assets,
+        zoom = Zoom.current(),
+        zooms = Zoom.list(),
+        on_toggle = function()
+            local current
+            if plugin then
+                current = plugin.enabled == true
+            else
+                current = enabled()
+            end
+            local on = not current
+            if plugin and type(plugin.setEnabled) == "function" then
+                pcall(plugin.setEnabled, plugin, on)
+            elseif G_reader_settings then
+                G_reader_settings:saveSetting("magnifier_enabled", on)
+            end
+            button:setOn(on)
+            if button.on_repaint then
+                button.on_repaint(button:region())
+            end
+        end,
+        on_zoom = function(value)
+            if plugin and type(plugin.setZoom) == "function" then
+                pcall(plugin.setZoom, plugin, value)
+            elseif G_reader_settings then
+                G_reader_settings:saveSetting("magnifier_zoom", value)
+            end
+        end,
+        on_edit = function(index, current)
+            if plugin and type(plugin.editZoom) == "function" then
+                pcall(plugin.editZoom, plugin, index, current)
+            end
+        end,
+        on_repaint = function(region)
+            UIManager:setDirty(viewer, "ui", region)
+        end,
+    }
+    button:setOn(enabled())
+    return button
+end
+
 local function attach(viewer)
     if viewer._magnifier_iv_hooked or type(viewer.onHold) ~= "function" then
         return
@@ -152,6 +221,29 @@ local function attach(viewer)
         end
         return orig_release(this, arg, ges)
     end
+    viewer._magnifier_btn = makeButton(viewer)
+    local orig_update = viewer.update
+    viewer.update = function(this, ...)
+        local ret = orig_update(this, ...)
+        local btn = this._magnifier_btn
+        if btn and not this.buttons_visible and btn.zoom_open then
+            btn:closeZoomMenu()
+        end
+        return ret
+    end
+    local orig_handle = viewer.handleEvent
+    viewer.handleEvent = function(this, event)
+        local btn = this._magnifier_btn
+        if btn and this.buttons_visible and event
+                and event.handler == "onGesture"
+                and event.args and event.args[1] then
+            local ok, consumed = pcall(btn.onGesture, btn, event.args[1])
+            if ok and consumed then
+                return true
+            end
+        end
+        return orig_handle(this, event)
+    end
     local orig_paint = viewer.paintTo
     viewer.paintTo = function(this, bb, x, y)
         orig_paint(this, bb, x, y)
@@ -161,6 +253,12 @@ local function attach(viewer)
             Engine.paintTile(bb, x, y, st.tile, st.box, false,
                 Screen.sw_dithering,
                 night and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK)
+        end
+        local btn = this._magnifier_btn
+        if btn and this.buttons_visible then
+            btn:setZooms(Zoom.list())
+            placeButton(this, btn)
+            btn:paintTo(bb)
         end
     end
     local orig_close = viewer.onCloseWidget
@@ -172,13 +270,21 @@ local function attach(viewer)
             this._magnifier_iv = nil
             this._magnifier_iv_owned = nil
         end
+        local btn = this._magnifier_btn
+        if btn then
+            btn:free()
+            this._magnifier_btn = nil
+        end
         if type(orig_close) == "function" then
             return orig_close(this, ...)
         end
     end
 end
 
-function MagnifierImageViewer.install()
+function MagnifierImageViewer.install(plugin)
+    if plugin then
+        MagnifierImageViewer.plugin = plugin
+    end
     if ImageViewer._magnifier_iv_patched then
         return
     end
