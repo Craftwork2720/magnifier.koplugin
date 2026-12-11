@@ -293,8 +293,8 @@ function MagnifierImageViewer.install(plugin)
     local orig_init = ImageViewer.init
     function ImageViewer:init(...)
         orig_init(self, ...)
-        -- Panels+ keeps the hold in its viewer for OCR text selection.
-        if self.name ~= "panels_plus_panel_viewer" then
+        -- A viewer that handles holds itself owns them (Panels+ selects text).
+        if self.onHold == ImageViewer.onHold then
             attach(self)
         end
     end

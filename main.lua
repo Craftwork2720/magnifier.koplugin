@@ -371,7 +371,7 @@ function Magnifier:onMagnifierShow(ges)
     if not (ui and ui.paging) then
         return true
     end
-    if panelViewerOnTop() then
+    if not readerOnTop(ui) then
         return true
     end
     local is_hold = ges and ges.ges == "hold"
@@ -412,10 +412,9 @@ function Magnifier:onReaderReady()
     self:installMenuButton()
 end
 
--- Panels+ forwards its viewer's holds here for text selection; leave them to it.
-local function panelViewerOnTop()
-    local top = UIManager:getTopmostVisibleWidget()
-    return top ~= nil and top.name == "panels_plus_panel_viewer"
+-- The magnifier owns only holds the reader itself receives; a viewer on top is not ours.
+local function readerOnTop(ui)
+    return ui ~= nil and UIManager:getTopmostVisibleWidget() == ui
 end
 
 -- The instance methods the touch zones call; the plugin's press is the outer one.
@@ -432,7 +431,7 @@ function Magnifier:wrapHighlight()
     local orig_hold = hl.onHold
     hl.onHold = function(this, arg, ges)
         plugin._owns_hold = false
-        if panelViewerOnTop() then
+        if not readerOnTop(plugin.ui) then
             return orig_hold(this, arg, ges)
         end
         if plugin.enabled and ges and ges.pos then
