@@ -10,6 +10,7 @@ local _ = require("gettext")
 
 local Button = require("magnifier_button")
 local Engine = require("magnifier_engine")
+local ImageViewerMagnifier = require("magnifier_imageviewer")
 local Zoom = require("magnifier_zoom")
 
 local Screen = Device.screen
@@ -398,6 +399,7 @@ function Magnifier:onMagnifierShow(ges)
 end
 
 function Magnifier:onReaderReady()
+    pcall(ImageViewerMagnifier.install)
     if not (self.ui and self.ui.paging) then
         return
     end

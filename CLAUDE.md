@@ -21,6 +21,7 @@ main.lua           plugin class: Dispatcher actions, hold hooks, lifecycle
 magnifier_engine.lua   geometry, crop rendering, bubble drawing, the view module
 magnifier_button.lua   round on/off button and zoom menu, above the bottom menu
 magnifier_zoom.lua     the three editable zoom slots and the level in use
+magnifier_imageviewer.lua  the magnifier over KOReader's image viewer
 assets/            Lucide search-sparkles glyph and its licence
 _meta.lua          plugin metadata; its version is the release version
 README.md          user-facing usage and settings

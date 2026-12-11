@@ -51,7 +51,8 @@ jobs:
           stage="$RUNNER_TEMP/stage"
           mkdir -p "$stage/magnifier.koplugin"
           cp -r _meta.lua main.lua magnifier_engine.lua magnifier_button.lua \
-            magnifier_zoom.lua LICENSE assets "$stage/magnifier.koplugin/"
+            magnifier_zoom.lua magnifier_imageviewer.lua LICENSE assets \
+            "$stage/magnifier.koplugin/"
           cd "$stage"
           zip -r "$GITHUB_WORKSPACE/magnifier.koplugin.zip" magnifier.koplugin \
             -x "*.git*" -x "*/.DS_Store"
