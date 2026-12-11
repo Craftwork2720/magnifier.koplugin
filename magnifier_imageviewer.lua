@@ -158,7 +158,8 @@ local function attach(viewer)
         local st = this._magnifier_iv
         if st and st.showing and st.tile and st.box then
             local night = Screen.night_mode == true
-            Engine.paintTile(bb, x, y, st.tile, st.box, false, false,
+            Engine.paintTile(bb, x, y, st.tile, st.box, false,
+                Screen.sw_dithering,
                 night and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK)
         end
     end
