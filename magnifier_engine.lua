@@ -507,8 +507,8 @@ function Engine.paint(st, bb, x, y)
     -- The page is pre-inverted in night mode by this document's own switch.
     local invert = night and configurable ~= nil
         and configurable.nightmode_document == 1
-    -- Night mode inverts the display, so the frame is drawn in the other ink.
-    local frame = night and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK
+    -- The frame contrasts with the bubble after the screen inversion.
+    local frame = invert and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK
     Engine.paintTile(bb, x, y, tile, box, invert, doc and doc.sw_dithering,
         frame)
 end
